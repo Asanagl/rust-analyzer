@@ -22,7 +22,6 @@ oorandom.workspace = true
 pulldown-cmark-to-cmark.workspace = true
 pulldown-cmark.workspace = true
 url.workspace = true
-dot.workspace = true
 smallvec.workspace = true
 triomphe.workspace = true
 nohash-hasher.workspace = true
