@@ -874,6 +874,9 @@ function crateGraph(ctx: CtxInit, full: boolean): Cmd {
         const scriptUri = panel.webview.asWebviewUri(
             vscode.Uri.file(path.join(ctx.extensionPath, "out", "crate_graph.js")),
         );
+        const workerUri = panel.webview.asWebviewUri(
+            vscode.Uri.file(path.join(ctx.extensionPath, "out", "crate_graph_worker.js")),
+        );
 
         const html = `
             <!DOCTYPE html>
@@ -890,10 +893,30 @@ function crateGraph(ctx: CtxInit, full: boolean): Cmd {
 
                     /* Invert the line colours for dark themes */
                     body:not(.vscode-light) .edge path { stroke: white; }
+
+                    #status {
+                        position: fixed;
+                        top: 50%;
+                        left: 50%;
+                        transform: translate(-50%, -50%);
+                        padding: 8px 12px;
+                        border: 1px solid var(--vscode-widget-border, rgba(128,128,128,0.4));
+                        border-radius: 4px;
+                        background: var(--vscode-editor-background, rgba(30,30,30,0.92));
+                        color: var(--vscode-editor-foreground, #ddd);
+                        font-family: var(--vscode-font-family, sans-serif);
+                        font-size: 12px;
+                    }
+                    #status.error {
+                        border-color: var(--vscode-inputValidation-errorBorder, #be1100);
+                        color: var(--vscode-errorForeground, #f48771);
+                    }
+                    #status[hidden] { display: none; }
                 </style>
             </head>
             <body>
-                <div id="graph"></div>
+                <div id="graph" data-worker-uri="${workerUri}"></div>
+                <div id="status" role="status">Rendering crate graph...</div>
                 <script id="graph-data" type="application/json">${JSON.stringify(dot).replace(/</g, "\\u003c")}</script>
                 <script type="text/javascript" src="${scriptUri}"></script>
             </body>
