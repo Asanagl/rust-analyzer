@@ -1,29 +1,96 @@
 /// <reference lib="dom" />
 // @ts-expect-error d3 is untyped
-import { select, transition } from "d3";
-import "d3-graphviz";
+import { select, zoom, zoomIdentity } from "d3";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const d3Select: any = select;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const d3Transition: any = transition;
+const graph = document.getElementById("graph")!;
+const statusElement = document.querySelector('[role="status"]')!;
+const simplify = document.querySelector("input")!;
+const dot = JSON.parse(document.getElementById("graph-data")!.textContent!) as string;
 
-const dotElement = document.getElementById("graph-data");
-if (dotElement?.textContent) {
-    const dot = JSON.parse(dotElement.textContent) as string;
-    const graph = d3Select("#graph")
-        .graphviz({ useWorker: false, useSharedWorker: false })
-        .fit(true)
-        .zoomScaleExtent([0.1, Infinity])
-        .renderDot(dot);
+// Copy the server's DOT even when the displayed graph is simplified.
+window.addEventListener("copy", (event) => {
+    event.clipboardData?.setData("text/plain", dot);
+    event.preventDefault();
+});
 
-    d3Select(window).on("click", (event: MouseEvent) => {
+function display(source: string) {
+    const svg = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
+    const group = svg.querySelector("g.graph");
+    if (svg.localName !== "svg" || !group) {
+        throw new Error("Invalid Graphviz output");
+    }
+
+    // Keep Graphviz's own transform intact when zooming.
+    const viewport = document.createElementNS(svg.namespaceURI, "g");
+    viewport.append(group);
+    svg.append(viewport);
+    graph.replaceChildren(svg);
+
+    const behavior = zoom()
+        .scaleExtent([0.1, Infinity])
+        .on("zoom", ({ transform }: { transform: unknown }) => {
+            viewport.setAttribute("transform", String(transform));
+        });
+    const selection = select(svg).call(behavior);
+    window.onclick = (event) => {
         if (event.ctrlKey) {
-            graph.resetZoom(d3Transition().duration(100));
+            selection.transition().duration(100).call(behavior.transform, zoomIdentity);
         }
-    });
-    d3Select(window).on("copy", (event: ClipboardEvent) => {
-        event.clipboardData?.setData("text/plain", dot);
-        event.preventDefault();
-    });
+    };
 }
+
+async function render() {
+    // VS Code webviews only allow workers loaded from blob or data URLs.
+    const response = await fetch(graph.dataset["workerUri"]!);
+    if (!response.ok) {
+        throw new Error(`Cannot load graph worker (${response.status})`);
+    }
+    const source = await response.blob();
+    let cancel: (() => void) | undefined;
+    let displayed: boolean | undefined;
+    function layout() {
+        cancel?.();
+        statusElement.textContent = "Rendering…";
+        const url = URL.createObjectURL(source);
+        let worker: Worker | undefined;
+        const finish = (error = "") => {
+            clearTimeout(timer);
+            worker?.terminate();
+            cancel = undefined;
+            if (error && displayed !== undefined) {
+                simplify.checked = displayed;
+            }
+            statusElement.textContent = error;
+        };
+        const timer = window.setTimeout(() => finish("Graph layout timed out"), 30_000);
+        cancel = finish;
+        try {
+            worker = new Worker(url);
+            worker.onerror = (event) => finish(event.message || "Graph layout failed");
+            worker.onmessage = ({ data }: MessageEvent<{ svg: string } | { error: string }>) => {
+                if ("error" in data) {
+                    finish(data.error);
+                    return;
+                }
+                try {
+                    display(data.svg);
+                    displayed = simplify.checked;
+                    finish();
+                } catch (error) {
+                    finish(String(error));
+                }
+            };
+            worker.postMessage({ dot, simplify: simplify.checked });
+        } catch (error) {
+            finish(String(error));
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+    simplify.onchange = layout;
+    layout();
+}
+
+void render().catch((error) => {
+    statusElement.textContent = String(error);
+});

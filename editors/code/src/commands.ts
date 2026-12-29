@@ -874,6 +874,9 @@ function crateGraph(ctx: CtxInit, full: boolean): Cmd {
         const scriptUri = panel.webview.asWebviewUri(
             vscode.Uri.file(path.join(ctx.extensionPath, "out", "crate_graph.js")),
         );
+        const workerUri = panel.webview.asWebviewUri(
+            vscode.Uri.joinPath(outPath, "crate_graph_worker.js"),
+        );
 
         const html = `
             <!DOCTYPE html>
@@ -890,10 +893,17 @@ function crateGraph(ctx: CtxInit, full: boolean): Cmd {
 
                     /* Invert the line colours for dark themes */
                     body:not(.vscode-light) .edge path { stroke: white; }
+                    #controls { position: fixed; top: 4px; right: 8px; background: var(--vscode-editor-background); }
                 </style>
             </head>
             <body>
-                <div id="graph"></div>
+                <div id="graph" data-worker-uri="${workerUri}"></div>
+                <div id="controls">
+                    <span role="status">Rendering…</span>
+                    <label title="Copy always includes all dependencies">
+                        <input type="checkbox" checked> Hide transitive edges
+                    </label>
+                </div>
                 <script id="graph-data" type="application/json">${JSON.stringify(dot).replace(/</g, "\\u003c")}</script>
                 <script type="text/javascript" src="${scriptUri}"></script>
             </body>
